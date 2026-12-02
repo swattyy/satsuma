@@ -106,7 +106,7 @@ The Mac version (in [`mac/`](mac)) works the same way, with Shift for Convert, C
 
 ### Installing on a Mac
 
-1. Download `Satsuma-<version>-mac.dmg` from the [releases page](https://github.com/swattyy/satsuma/releases/latest), open it and drag Satsuma into Applications.
+1. There's no Mac download on the releases page yet, so build `Satsuma-<version>-mac.dmg` yourself (see [Building the Mac version](#building-the-mac-version)), open it and drag Satsuma into Applications.
 2. Open Satsuma. The app isn't signed with an Apple Developer ID, so macOS blocks it the first time:
    - macOS 15 and later: open System Settings > Privacy & Security, scroll down to the message about Satsuma and click "Open Anyway", then confirm.
    - macOS 13 and 14: right-click Satsuma in Applications, choose Open, then click Open again.
