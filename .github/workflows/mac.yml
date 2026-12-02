@@ -2,9 +2,12 @@ name: mac
 
 on:
   push:
-    branches: [mac]
+    branches: [main]
     paths: ["mac/**", ".github/workflows/mac.yml"]
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -15,7 +18,7 @@ jobs:
         shell: bash
         working-directory: mac
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Toolchain
         run: |
@@ -45,7 +48,7 @@ jobs:
 
       - name: Upload results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: results
           path: |
@@ -59,7 +62,7 @@ jobs:
 
       - name: Upload disk image
         if: always() && steps.app.outcome == 'success'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Satsuma-mac
           path: mac/build/*.dmg
