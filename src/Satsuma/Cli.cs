@@ -10,12 +10,12 @@ namespace Satsuma;
 
 /// <summary>
 /// Command-line modes used for testing and tooling (the app is otherwise a tray app):
-///   --convert &lt;target&gt; &lt;filesâ€¦&gt; [--result out.json]   run a Convert segment headlessly
-///   --tool &lt;id&gt; &lt;filesâ€¦&gt; [--result out.json]          run a Tools segment (non-interactive ones)
-///   --list &lt;filesâ€¦&gt; [--result out.json]                list what each wheel would show
+///   --convert &lt;target&gt; &lt;files…&gt; [--result out.json]   run a Convert segment headlessly
+///   --tool &lt;id&gt; &lt;files…&gt; [--result out.json]          run a Tools segment (non-interactive ones)
+///   --list &lt;files…&gt; [--result out.json]                list what each wheel would show
 ///   --render-test &lt;dir&gt;                                 render wheel frames and bubbles to PNG
 ///   --render-ui &lt;dir&gt; &lt;image&gt; &lt;video&gt; &lt;audio&gt; &lt;pdf&gt;   render every window/dialog offscreen to PNG
-///   --selftest &lt;filesâ€¦&gt;                                 offscreen checks of the drop path and hit-testing
+///   --selftest &lt;files…&gt;                                 offscreen checks of the drop path and hit-testing
 ///   --make-icon &lt;path.ico&gt;                              write the app icon
 ///   --demo-wheel [convert|tools|actions] [ms]            open the live wheel at the cursor (no drag needed)
 /// </summary>
@@ -123,6 +123,15 @@ public static class Cli
                     ToolWindow.RenderOnlyDir = dir;
                     ToolWindow.RenderContent(new SettingsWindow(), Path.Combine(dir, "settings.png"), 600);
                     await ToolDialogs.OcrSelectAsync(Path.GetFullPath(rest[1]));
+                    // A titled note sent from the command line, the way Claude Code would.
+                    ShelfStore.WriteInboxRequest(new[] { "--note", "https://github.com/swattyy/satsuma", "--title", "Satsuma repo", "--project", ShelfStore.Active.Name });
+                    ShelfStore.Start(System.Windows.Threading.Dispatcher.CurrentDispatcher);
+                    result["notes"] = ShelfStore.Active.Notes.Select(n => $"{n.DisplayTitle} | {n.Body.Replace("\n", " / ")}").ToList();
+                    result["links"] = new[]
+                    {
+                        "https://docs.google.com/spreadsheets/d/1AbC/edit#gid=0", "see https://example.com/a_(b)).", "www.notion.so/x,",
+                        "https://github.com/swattyy/satsuma/pull/3", "javascript:alert(1)", "ftp://x.org/f",
+                    }.Select(s => string.Join(", ", Links.Find(s).Select(l => $"{l} => {Links.Label(l)} [{(Links.ToUri(l) != null ? "opens" : "refused")}]"))).ToList();
                     FloatShelf.RenderTabs(dir);
                     using (var decoded = await Ops.Convert.ImageConverter.DecodeAsync(Path.GetFullPath(rest[1])))
                     {
@@ -217,7 +226,7 @@ public static class Cli
         }
         var json = JsonSerializer.Serialize(result, new JsonSerializerOptions { WriteIndented = true });
         if (resultPath != null) await File.WriteAllTextAsync(resultPath, json);
-        Log.Info("CLI " + string.Join(' ', args) + " â†’ " + json);
+        Log.Info("CLI " + string.Join(' ', args) + " → " + json);
         return code;
     }
 
@@ -281,10 +290,10 @@ public static class Cli
         var (hw, hh) = Hud.PreviewSize(scale);
         var hudCases = new (string name, int phase, string title, string sub, float p, bool dark)[]
         {
-            ("hud-working", 0, "Converting to WEBPâ€¦", "holiday.jpg Â· 42%", 0.42f, false),
+            ("hud-working", 0, "Converting to WEBP…", "holiday.jpg · 42%", 0.42f, false),
             ("hud-done", 1, "Saved holiday.webp", "Click to show in folder", 1f, false),
             ("hud-done-dark", 1, "Saved 12 files", "Click to show in folder", 1f, true),
-            ("hud-failed-dark", 2, "Couldn't finish", "FFmpeg isn't installed. Open Satsuma settings â†’ Engines.", 1f, true),
+            ("hud-failed-dark", 2, "Couldn't finish", "FFmpeg isn't installed. Open Satsuma settings → Engines.", 1f, true),
         };
         foreach (var (name, phase, title, sub, p, dark) in hudCases)
         {

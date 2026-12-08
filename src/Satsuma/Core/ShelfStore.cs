@@ -10,14 +10,46 @@ public sealed class TodoItem
     public bool Done { get; set; }
 }
 
+public sealed class ShelfNote
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string Title { get; set; } = "";
+    public string Body { get; set; } = "";
+    public DateTime Updated { get; set; } = DateTime.Now;
+
+    /// <summary>The links in the body, in order.</summary>
+    [JsonIgnore] public List<string> Links => Satsuma.Core.Links.Find(Body);
+
+    /// <summary>The title if it has one, else what the link is ("Google Sheet"), else the first line.</summary>
+    [JsonIgnore]
+    public string DisplayTitle
+    {
+        get
+        {
+            if (!string.IsNullOrWhiteSpace(Title)) return Title.Trim();
+            var first = FirstLine(Body);
+            if (first.Length == 0) return "Untitled note";
+            var links = Satsuma.Core.Links.Find(first);
+            return links.Count == 1 && first == links[0] ? Satsuma.Core.Links.Label(links[0]) : first;
+        }
+    }
+
+    static string FirstLine(string s) => s.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0) ?? "";
+}
+
 public sealed class ShelfProject
 {
     public string Name { get; set; } = "";
     /// <summary>Files and folders parked on the shelf. They can live anywhere; the project folder is just the default home.</summary>
     public List<string> Items { get; set; } = new();
-    public string Notes { get; set; } = "";
+    /// <summary>Separate titled notes, newest first.</summary>
+    [JsonPropertyName("NoteList")] public List<ShelfNote> Notes { get; set; } = new();
+    /// <summary>The single notes box from early 1.2.0 builds. Moved into <see cref="Notes"/> on load, then dropped.</summary>
+    [JsonPropertyName("Notes"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? LegacyNotes { get; set; }
     public List<TodoItem> Todos { get; set; } = new();
 }
+
+public enum ShelfTab { Files, Notes, Todo }
 
 public sealed class ShelfData
 {
@@ -48,7 +80,7 @@ public static class ShelfStore
     /// <summary>Raised after anything changes (items, projects, notes, active project).</summary>
     public static event Action? Changed;
     /// <summary>Raised when files arrive from outside (the watched folder or the inbox), so the shelf can show itself.</summary>
-    public static event Action<string>? Arrived;
+    public static event Action<string, ShelfTab>? Arrived;
 
     public static IReadOnlyList<ShelfProject> Projects { get { EnsureLoaded(); return _data.Projects; } }
 
@@ -101,8 +133,26 @@ public static class ShelfStore
         {
             if (File.Exists(DataFile)) _data = JsonSerializer.Deserialize<ShelfData>(File.ReadAllText(DataFile), Json) ?? new ShelfData();
         }
-        catch (Exception ex) { Log.Warn("Shelf load failed, starting empty: " + ex.Message); _data = new ShelfData(); }
+        catch (Exception ex)
+        {
+            // Keep the unreadable file; the next save would otherwise replace it with an empty shelf.
+            Log.Warn("Shelf load failed, starting empty: " + ex.Message);
+            try { File.Copy(DataFile, DataFile + $".unreadable-{DateTime.Now:yyyyMMdd-HHmmss}", true); } catch { }
+            _data = new ShelfData();
+        }
         _data.Projects.RemoveAll(p => string.IsNullOrWhiteSpace(p.Name));
+        bool migrated = false;
+        foreach (var p in _data.Projects)
+        {
+            p.Notes ??= new();
+            p.Notes.RemoveAll(n => n == null);
+            if (p.LegacyNotes != null)
+            {
+                if (p.LegacyNotes.Trim().Length > 0) p.Notes.Insert(0, new ShelfNote { Body = p.LegacyNotes.Trim() });
+                p.LegacyNotes = null;
+                migrated = true;
+            }
+        }
         // Folders made in Explorer become projects too.
         try
         {
@@ -117,6 +167,11 @@ public static class ShelfStore
         if (Find(DefaultProject) == null) _data.Projects.Insert(0, new ShelfProject { Name = DefaultProject });
         foreach (var p in _data.Projects) p.Items.RemoveAll(i => !File.Exists(i) && !Directory.Exists(i));
         if (Find(_data.Active) == null) _data.Active = DefaultProject;
+        if (migrated)
+        {
+            try { if (!File.Exists(DataFile + ".before-notes")) File.Copy(DataFile, DataFile + ".before-notes"); } catch { }
+            SaveNow();
+        }
     }
 
     static ShelfProject? Find(string name) => _data.Projects.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
@@ -292,11 +347,53 @@ public static class ShelfStore
 
     // ------------------------------------------------------------------ notes and to-dos
 
-    public static void SetNotes(string text)
+    /// <summary>Adds a note at the top of the project's list.</summary>
+    public static ShelfNote AddNote(string title, string body, ShelfProject? project = null)
     {
-        if (Active.Notes == text) return;
-        Active.Notes = text;
-        SaveSoon(); // no Changed: the notes box is the only view of this
+        var note = new ShelfNote { Title = title.Trim(), Body = body.Trim() };
+        (project ?? Active).Notes.Insert(0, note);
+        Touch();
+        return note;
+    }
+
+    /// <summary>Saves an edit. Doesn't raise <see cref="Changed"/>: while you type, the editor is the only view of the note.</summary>
+    public static void UpdateNote(ShelfNote note, string title, string body)
+    {
+        if (note.Title == title && note.Body == body) return;
+        note.Title = title;
+        note.Body = body;
+        note.Updated = DateTime.Now;
+        SaveSoon();
+    }
+
+    public static ShelfProject? ProjectOf(ShelfNote note) => Projects.FirstOrDefault(p => p.Notes.Contains(note));
+
+    /// <summary>Deletes a note. Returns where it was, so it can be put back.</summary>
+    public static (ShelfProject project, int index)? RemoveNote(ShelfNote note)
+    {
+        var p = ProjectOf(note);
+        if (p == null) return null;
+        int index = p.Notes.IndexOf(note);
+        p.Notes.RemoveAt(index);
+        Touch();
+        return (p, index);
+    }
+
+    public static void RestoreNote(ShelfNote note, ShelfProject project, int index)
+    {
+        if (!_data.Projects.Contains(project) || project.Notes.Contains(note)) return;
+        project.Notes.Insert(Math.Clamp(index, 0, project.Notes.Count), note);
+        Touch();
+    }
+
+    public static void MoveNote(ShelfNote note, string targetName)
+    {
+        var source = ProjectOf(note);
+        var target = GetOrCreate(targetName);
+        if (source == null || ReferenceEquals(source, target)) return;
+        source.Notes.Remove(note);
+        target.Notes.Insert(0, note);
+        Touch();
     }
 
     public static void AddTodo(string text, ShelfProject? project = null)
@@ -346,7 +443,7 @@ public static class ShelfStore
         Post(() =>
         {
             var p = Find(projectName) ?? GetOrCreate(projectName);
-            if (Add(new[] { fullPath }, p)) Arrived?.Invoke(p.Name);
+            if (Add(new[] { fullPath }, p)) Arrived?.Invoke(p.Name, ShelfTab.Files);
         });
     }
 
@@ -355,6 +452,7 @@ public static class ShelfStore
         public List<string> Files { get; set; } = new();
         public string? Project { get; set; }
         public string? Note { get; set; }
+        public string? Title { get; set; }
         public string? Todo { get; set; }
         public bool Copy { get; set; }
     }
@@ -371,6 +469,7 @@ public static class ShelfStore
             switch (args[i])
             {
                 case "--project" when i + 1 < args.Length: req.Project = args[++i]; break;
+                case "--title" when i + 1 < args.Length: req.Title = args[++i]; break;
                 case "--copy": req.Copy = true; break;
                 default:
                     if (args[0] == "--shelf") { try { req.Files.Add(Path.GetFullPath(args[i])); } catch { } }
@@ -425,13 +524,19 @@ public static class ShelfStore
             }
             changed |= Add(paths, project);
         }
-        if (!string.IsNullOrWhiteSpace(req.Note))
+        ShelfTab tab = ShelfTab.Files;
+        if (!string.IsNullOrWhiteSpace(req.Note) || !string.IsNullOrWhiteSpace(req.Title))
         {
-            project.Notes = string.IsNullOrEmpty(project.Notes) ? req.Note.Trim() : project.Notes.TrimEnd() + Environment.NewLine + req.Note.Trim();
-            Touch();
+            AddNote(req.Title ?? "", req.Note ?? "", project);
+            if (!changed) tab = ShelfTab.Notes;
             changed = true;
         }
-        if (!string.IsNullOrWhiteSpace(req.Todo)) { AddTodo(req.Todo, project); changed = true; }
-        if (changed) Arrived?.Invoke(project.Name);
+        if (!string.IsNullOrWhiteSpace(req.Todo))
+        {
+            AddTodo(req.Todo, project);
+            if (!changed) tab = ShelfTab.Todo;
+            changed = true;
+        }
+        if (changed) Arrived?.Invoke(project.Name, tab);
     }
 }

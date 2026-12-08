@@ -38,7 +38,7 @@ When a conversion finishes, a small bubble shows the new file name. Click it to 
 The shelf is a small always-on-top panel for files you're about to use somewhere else. It's organized by project, and every project has three tabs:
 
 - **Files**: drop files on it (or use Float on the Actions wheel), then drag them out into any app. Right-click a file to copy it, copy it as a picture, copy its path, keep a copy in the project folder, or move it to another project. Removing a file from the shelf never deletes it.
-- **Notes**: free text for the project, saved as you type.
+- **Notes**: separate notes, each with its own title. Paste a link or type a title in the box at the top and press Enter, or drop a link or some text onto the shelf. A note with a link gets an open button (a Google Sheet link shows up as "Google Sheet" until you name it), and you can drag a note out into a chat or browser. Right-click a note to copy it, move it to another project or delete it.
 - **To-do**: a checklist. Press Enter to add, tick to finish, "Clear done" to tidy up.
 
 Each project is also a real folder under `Documents\Satsuma Shelf\<project>`. Anything saved into that folder, by you, a script or an AI assistant, shows up on the shelf by itself, and a folder you make there becomes a project.
@@ -60,10 +60,10 @@ Other programs can put things on the shelf. This works whether Satsuma is runnin
 ```
 Satsuma.exe --shelf <files...> [--project <name>] [--copy]
 Satsuma.exe --todo "Call the ISP" [--project <name>]
-Satsuma.exe --note "VLAN 20 is voice" [--project <name>]
+Satsuma.exe --note "https://docs.google.com/..." [--title "Budget tracker"] [--project <name>]
 ```
 
-`--copy` copies the files into the project folder instead of linking to where they are. The installer puts Satsuma at `%LOCALAPPDATA%\Programs\Satsuma\Satsuma.exe`.
+`--copy` copies the files into the project folder instead of linking to where they are. Each `--note` makes a new note; `--title` names it. The installer puts Satsuma at `%LOCALAPPDATA%\Programs\Satsuma\Satsuma.exe`.
 
 To have Claude Code hand you the files it makes, add something like this to your `CLAUDE.md`:
 
@@ -71,6 +71,8 @@ To have Claude Code hand you the files it makes, add something like this to your
 When you create a file I'm meant to use or share (an image, a document, an export), put it on my
 Satsuma shelf so I can drag it where it needs to go:
 & "$env:LOCALAPPDATA\Programs\Satsuma\Satsuma.exe" --shelf "<full path>" --project "<project name>"
+When you give me a link I will want to keep (a sheet, a doc, a dashboard), save it as a note:
+& "$env:LOCALAPPDATA\Programs\Satsuma\Satsuma.exe" --note "<url>" --title "<what it is>" --project "<project name>"
 ```
 
 Or tell it to save those files straight into `Documents\Satsuma Shelf\<project>`.

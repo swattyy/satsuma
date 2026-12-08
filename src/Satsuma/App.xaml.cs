@@ -84,7 +84,7 @@ public partial class App : Application
         _hotkeys = new HotKeys();
         ApplyShortcuts();
         Settings.Changed += () => Dispatcher.BeginInvoke(ApplyShortcuts);
-        ShelfStore.Arrived += project => { ShelfStore.SetActive(project); FloatShelf.ShowPassive(); };
+        ShelfStore.Arrived += (project, tab) => { ShelfStore.SetActive(project); FloatShelf.ShowPassive(tab); };
         ShelfStore.Start(Dispatcher);
 
         if (!Settings.Current.FirstRunDone && !e.Args.Contains("--background") && !shelfRequest) WelcomeWindow.ShowSingle();

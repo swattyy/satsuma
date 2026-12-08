@@ -40,13 +40,13 @@ public sealed class FloatShelf : Window
     readonly TextBox _newProject;
     readonly Segmented _tabs;
     readonly FrameworkElement[] _pages;
-    readonly TextBox _notes, _todoInput;
+    readonly NotesPanel _notes;
+    readonly TextBox _todoInput;
     readonly StackPanel _todoList;
     readonly Brush _ink, _muted, _hover;
     readonly Action _onChanged;
     Action<string>? _afterNewProject;
     bool _syncing, _draggingOut;
-    string _notesProject = "";
     Point _dragStart;
     Entry? _pressed;
 
@@ -74,11 +74,11 @@ public sealed class FloatShelf : Window
         ShowEmpty();
     }
 
-    /// <summary>Shows the shelf without taking focus (after a snip, or when another app sends a file).</summary>
-    public static void ShowPassive()
+    /// <summary>Shows the shelf without taking focus (after a snip, or when another app sends a file or note).</summary>
+    public static void ShowPassive(ShelfTab tab = ShelfTab.Files)
     {
         var shelf = Ensure(null);
-        shelf.SelectTab(0);
+        shelf.SelectTab((int)tab);
         shelf.ShowNow(activate: false);
     }
 
@@ -114,12 +114,19 @@ public sealed class FloatShelf : Window
     /// <summary>Visual tests: renders each tab of the shelf (with the current saved state) to PNGs in <paramref name="dir"/>.</summary>
     public static void RenderTabs(string dir)
     {
-        string[] names = { "files", "notes", "todo" };
+        string[] names = { "files", "notes", "todo", "note-editor", "note-untitled" };
         for (int i = 0; i < names.Length; i++)
         {
             var w = new FloatShelf();
-            w.SelectTab(i);
+            w.SelectTab(i >= 3 ? 1 : i);
             ShelfStore.Changed -= w._onChanged;
+            if (i >= 3)
+            {
+                var notes = ShelfStore.Active.Notes;
+                var note = i == 3 ? notes.FirstOrDefault() : notes.FirstOrDefault(n => n.Title.Length == 0);
+                if (note == null) continue;
+                w._notes.Open(note, focusTitle: false);
+            }
             ToolWindow.RenderContent(w, Path.Combine(dir, $"shelf-{names[i]}.png"), WindowW);
         }
     }
@@ -222,14 +229,7 @@ public sealed class FloatShelf : Window
         files.Children.Add(_list);
 
         // Notes
-        _notes = new TextBox
-        {
-            AcceptsReturn = true, AcceptsTab = true, TextWrapping = TextWrapping.Wrap, FontSize = 13,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalContentAlignment = VerticalAlignment.Top,
-        };
-        _notes.TextChanged += (_, _) => { if (!_syncing) ShelfStore.SetNotes(_notes.Text); };
-        var notes = WithPlaceholder(_notes, "Notes for this project: addresses, commands, links. Saved as you type.");
-        notes.Margin = new Thickness(12, 0, 12, 12);
+        _notes = new NotesPanel(_ink, _muted, _hover, then => BeginNewProject(then));
 
         // To-do
         var todo = new DockPanel();
@@ -258,7 +258,7 @@ public sealed class FloatShelf : Window
         todo.Children.Add(new ScrollViewer { Content = _todoList, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
 
         var pages = new Grid();
-        _pages = new FrameworkElement[] { files, notes, todo };
+        _pages = new FrameworkElement[] { files, _notes, todo };
         foreach (var p in _pages) pages.Children.Add(p);
         stack.Children.Add(pages);
         Content = root;
@@ -266,14 +266,20 @@ public sealed class FloatShelf : Window
         Drop += OnDrop;
         DragOver += (_, e) =>
         {
-            e.Effects = !_draggingOut && e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Link : DragDropEffects.None;
+            e.Effects = _draggingOut || _notes.DraggingOut ? DragDropEffects.None
+                : e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Link
+                : e.Data.GetDataPresent(DataFormats.UnicodeText) || e.Data.GetDataPresent(DataFormats.Text) ? DragDropEffects.Copy
+                : DragDropEffects.None;
             e.Handled = true;
         };
         PreviewKeyDown += (_, e) =>
         {
             if (e.Key != Key.Escape) return;
             if (_newProject.IsKeyboardFocusWithin) return;
-            if (Keyboard.FocusedElement is TextBox) { _list.Focus(); e.Handled = true; return; }
+            e.Handled = true;
+            if (_tabs.SelectedIndex == 1 && _notes.IsEditing) { _notes.CloseEditor(); Focus(); return; }
+            // Leave the text box first; a second Esc closes. Focus the window itself when the file list is hidden.
+            if (Keyboard.FocusedElement is TextBox) { if (!(_list.IsVisible && _list.Focus())) Focus(); return; }
             Close();
         };
         LocationChanged += (_, _) => { _lastLeft = Left; _lastTop = Top; };
@@ -290,27 +296,11 @@ public sealed class FloatShelf : Window
         Refresh();
     }
 
-    Button IconButton(string glyph, string tip) => new()
-    {
-        Content = glyph, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 12, Padding = new Thickness(8, 5, 8, 5),
-        ToolTip = tip, Background = Brushes.Transparent, BorderThickness = new Thickness(0), Foreground = _muted, VerticalAlignment = VerticalAlignment.Center,
-    };
+    Button IconButton(string glyph, string tip) => ShelfParts.IconButton(glyph, tip, _muted);
 
-    Button TextButton(string text, string tip) => new()
-    {
-        Content = text, FontSize = 12, Padding = new Thickness(8, 3, 8, 3), Background = Brushes.Transparent, BorderThickness = new Thickness(0),
-        Foreground = _muted, ToolTip = tip, VerticalAlignment = VerticalAlignment.Center,
-    };
+    Button TextButton(string text, string tip) => ShelfParts.TextButton(text, tip, _muted);
 
-    Grid WithPlaceholder(TextBox box, string text)
-    {
-        var hint = new TextBlock { Text = text, Foreground = _muted, FontSize = 12.5, Margin = new Thickness(12, 7, 12, 0), IsHitTestVisible = false, TextWrapping = TextWrapping.Wrap };
-        box.TextChanged += (_, _) => hint.Visibility = box.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        var g = new Grid();
-        g.Children.Add(box);
-        g.Children.Add(hint);
-        return g;
-    }
+    Grid WithPlaceholder(TextBox box, string text) => ShelfParts.WithPlaceholder(box, text, _muted, out _);
 
     void SelectTab(int i)
     {
@@ -356,12 +346,7 @@ public sealed class FloatShelf : Window
                 ? $"Drop files here, then drag them out anywhere. Snips ({Settings.Current.SnipHotkey}) and files saved in this project's folder show up here too."
                 : $"{(_items.Count == 1 ? "1 item" : $"{_items.Count} items")} · drag out to use · right-click for more";
 
-            if (_notesProject != active.Name || !_notes.IsKeyboardFocusWithin)
-            {
-                if (_notes.Text != active.Notes) _notes.Text = active.Notes;
-                _notesProject = active.Name;
-            }
-
+            _notes.Refresh(active);
             RebuildTodos(active);
         }
         finally { _syncing = false; }
@@ -465,13 +450,8 @@ public sealed class FloatShelf : Window
         return menu;
     }
 
-    static MenuItem Item(ItemsControl parent, string header, Action click, string? tip = null, string? gesture = null)
-    {
-        var mi = new MenuItem { Header = header, ToolTip = tip, InputGestureText = gesture ?? "" };
-        mi.Click += (_, _) => click();
-        parent.Items.Add(mi);
-        return mi;
-    }
+    static MenuItem Item(ItemsControl parent, string header, Action click, string? tip = null, string? gesture = null) =>
+        ShelfParts.Item(parent, header, click, tip, gesture);
 
     /// <summary>Snips with the shelf out of the way, so it isn't in the picture.</summary>
     async Task SnipFromShelfAsync(bool text = false)
@@ -490,9 +470,18 @@ public sealed class FloatShelf : Window
 
     void OnDrop(object sender, DragEventArgs e)
     {
-        if (_draggingOut || e.Data.GetData(DataFormats.FileDrop) is not string[] files) return;
-        ShelfStore.Add(files);
-        SelectTab(0);
+        if (_draggingOut || _notes.DraggingOut) return;
+        if (e.Data.GetData(DataFormats.FileDrop) is string[] files)
+        {
+            ShelfStore.Add(files);
+            SelectTab(0);
+            return;
+        }
+        // A link or some text dragged from a browser, chat or document becomes a note.
+        var text = e.Data.GetData(DataFormats.UnicodeText) as string ?? e.Data.GetData(DataFormats.Text) as string;
+        if (string.IsNullOrWhiteSpace(text)) return;
+        SelectTab(1);
+        if (_notes.AddDropped(text)) Ui.ForceForeground(this);
     }
 
     void OnListMouseMove(object sender, MouseEventArgs e)
