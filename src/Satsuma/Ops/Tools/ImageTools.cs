@@ -163,6 +163,60 @@ public static class ImageTools
         return result;
     }
 
+    /// <summary>
+    /// OCR that also works on small images (screen snips, cropped labels): Windows OCR misses text under ~20 px tall,
+    /// so small images are upscaled first. Returns the result and the factor from OCR coordinates to <paramref name="bmp"/> pixels.
+    /// </summary>
+    public static async Task<(OcrResult result, OcrMap map)> OcrUpscaledAsync(SKBitmap bmp)
+    {
+        int longest = Math.Max(bmp.Width, bmp.Height);
+        if (longest >= 1200)
+        {
+            int max = (int)OcrEngine.MaxImageDimension;
+            double down = longest > max ? max / (double)longest : 1;
+            return (await OcrAsync(bmp), new OcrMap(1 / down, 0));
+        }
+        // Small image (a snip or a tight crop): upscale, and pad with the background colour, because Windows OCR
+        // garbles text that runs right up to the image edge.
+        double up = Math.Min(3.0, 1200.0 / longest);
+        int w = (int)(bmp.Width * up), h = (int)(bmp.Height * up);
+        int pad = Math.Max(24, (int)(Math.Min(w, h) * 0.3));
+        using var padded = new SKBitmap(new SKImageInfo(w + pad * 2, h + pad * 2, SKColorType.Bgra8888, SKAlphaType.Premul));
+        using (var c = new SKCanvas(padded))
+        using (var img = SKImage.FromBitmap(bmp))
+        {
+            c.Clear(EdgeColor(bmp));
+            c.DrawImage(img, new SKRect(pad, pad, pad + w, pad + h), new SKSamplingOptions(SKCubicResampler.Mitchell), null);
+        }
+        double scale = bmp.Width / (double)w;
+        return (await OcrAsync(padded), new OcrMap(scale, pad * scale));
+    }
+
+    /// <summary>Maps OCR coordinates back to the original image: <c>image = ocr * Scale - Offset</c>.</summary>
+    public readonly record struct OcrMap(double Scale, double Offset)
+    {
+        public SKRect ToImage(Windows.Foundation.Rect r) => new(
+            (float)(r.X * Scale - Offset), (float)(r.Y * Scale - Offset),
+            (float)((r.X + r.Width) * Scale - Offset), (float)((r.Y + r.Height) * Scale - Offset));
+    }
+
+    /// <summary>The most common colour along the image border, which is almost always the background.</summary>
+    static SKColor EdgeColor(SKBitmap bmp)
+    {
+        var counts = new Dictionary<uint, int>();
+        void Add(int x, int y)
+        {
+            var p = bmp.GetPixel(x, y);
+            uint key = (uint)((p.Red >> 4) << 8 | (p.Green >> 4) << 4 | (p.Blue >> 4)); // bucket similar shades
+            counts[key] = counts.GetValueOrDefault(key) + 1;
+        }
+        int stepX = Math.Max(1, bmp.Width / 64), stepY = Math.Max(1, bmp.Height / 64);
+        for (int x = 0; x < bmp.Width; x += stepX) { Add(x, 0); Add(x, bmp.Height - 1); }
+        for (int y = 0; y < bmp.Height; y += stepY) { Add(0, y); Add(bmp.Width - 1, y); }
+        uint best = counts.MaxBy(kv => kv.Value).Key;
+        return new SKColor((byte)(((best >> 8) & 0xF) * 17), (byte)(((best >> 4) & 0xF) * 17), (byte)((best & 0xF) * 17));
+    }
+
     /// <summary>Scale from the last OCR's coordinates back to the original image.</summary>
     [ThreadStatic] public static double OcrScale;
 

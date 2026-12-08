@@ -74,9 +74,17 @@ public sealed class TrayIcon : IDisposable
         toggle.Click += (_, _) => { Settings.Current.Enabled = !Settings.Current.Enabled; Settings.Save(); };
         menu.Items.Add(toggle);
         menu.Items.Add(new Separator());
-        var shelf = new MenuItem { Header = "Open shelf" };
+        var s = Settings.Current;
+        var shelf = new MenuItem { Header = "Open shelf", InputGestureText = s.ShelfHotkey };
         shelf.Click += (_, _) => FloatShelf.ShowEmpty();
         menu.Items.Add(shelf);
+        var snip = new MenuItem { Header = "Snip to shelf", InputGestureText = s.SnipHotkey };
+        snip.Click += async (_, _) => { await Task.Delay(180); Snipper.SnipToShelf(); }; // let the menu fade out of the picture
+        menu.Items.Add(snip);
+        var textSnip = new MenuItem { Header = "Copy text from the screen", InputGestureText = s.TextSnipHotkey };
+        textSnip.Click += async (_, _) => { await Task.Delay(180); Snipper.SnipText(); };
+        menu.Items.Add(textSnip);
+        menu.Items.Add(new Separator());
         var welcome = new MenuItem { Header = "How it works" };
         welcome.Click += (_, _) => WelcomeWindow.ShowSingle();
         menu.Items.Add(welcome);

@@ -10,18 +10,18 @@ namespace Satsuma;
 
 /// <summary>
 /// Command-line modes used for testing and tooling (the app is otherwise a tray app):
-///   --convert &lt;target&gt; &lt;files…&gt; [--result out.json]   run a Convert segment headlessly
-///   --tool &lt;id&gt; &lt;files…&gt; [--result out.json]          run a Tools segment (non-interactive ones)
-///   --list &lt;files…&gt; [--result out.json]                list what each wheel would show
+///   --convert &lt;target&gt; &lt;filesâ€¦&gt; [--result out.json]   run a Convert segment headlessly
+///   --tool &lt;id&gt; &lt;filesâ€¦&gt; [--result out.json]          run a Tools segment (non-interactive ones)
+///   --list &lt;filesâ€¦&gt; [--result out.json]                list what each wheel would show
 ///   --render-test &lt;dir&gt;                                 render wheel frames and bubbles to PNG
 ///   --render-ui &lt;dir&gt; &lt;image&gt; &lt;video&gt; &lt;audio&gt; &lt;pdf&gt;   render every window/dialog offscreen to PNG
-///   --selftest &lt;files…&gt;                                 offscreen checks of the drop path and hit-testing
+///   --selftest &lt;filesâ€¦&gt;                                 offscreen checks of the drop path and hit-testing
 ///   --make-icon &lt;path.ico&gt;                              write the app icon
 ///   --demo-wheel [convert|tools|actions] [ms]            open the live wheel at the cursor (no drag needed)
 /// </summary>
 public static class Cli
 {
-    static readonly string[] Verbs = { "--convert", "--tool", "--list", "--render-test", "--make-icon", "--demo-wheel", "--selftest", "--render-ui", "--make-installer-art" };
+    static readonly string[] Verbs = { "--convert", "--tool", "--list", "--render-test", "--make-icon", "--demo-wheel", "--selftest", "--render-ui", "--render-shelf", "--make-installer-art" };
 
     public static bool Handles(string[] args) => args.Length > 0 && Verbs.Contains(args[0]);
 
@@ -109,6 +109,44 @@ public static class Cli
                     await ToolDialogs.TrimAsync(vid);
                     await ToolDialogs.AudioCompressAsync(new[] { aud });
                     await ToolDialogs.PagesAsync(pdf);
+                    await ToolDialogs.OcrSelectAsync(img);
+                    FloatShelf.RenderTabs(dir);
+                    result["ok"] = true;
+                    result["files"] = Directory.GetFiles(dir, "*.png").Select(Path.GetFileName).ToList();
+                    break;
+                }
+                case "--render-shelf":
+                {
+                    // Renders the shelf tabs, the OCR picker for <image>, and Settings to PNG. Args: <dir> <image>
+                    string dir = rest[0];
+                    Directory.CreateDirectory(dir);
+                    ToolWindow.RenderOnlyDir = dir;
+                    ToolWindow.RenderContent(new SettingsWindow(), Path.Combine(dir, "settings.png"), 600);
+                    await ToolDialogs.OcrSelectAsync(Path.GetFullPath(rest[1]));
+                    FloatShelf.RenderTabs(dir);
+                    using (var decoded = await Ops.Convert.ImageConverter.DecodeAsync(Path.GetFullPath(rest[1])))
+                    {
+                        var (ocr, _) = await Ops.Tools.ImageTools.OcrUpscaledAsync(decoded.Bitmap);
+                        result["text"] = ocr.Text;
+                        result["values"] = OcrWindow.FindValues(string.Join("\n", ocr.Lines.Select(l => l.Text))).Select(v => $"{v.label}: {v.value}").ToList();
+                        // A snip-sized box around just the big number (about 340×60 px), as a text snip would see it.
+                        int w = decoded.Bitmap.Width, h = decoded.Bitmap.Height;
+                        var box = new SKRectI((int)(w * 0.345), (int)(h * 0.585), (int)(w * 0.52), (int)(h * 0.715));
+                        using var small = ScreenCapture.Crop(decoded.Bitmap, box);
+                        result["snipBox"] = $"{small.Width}x{small.Height}";
+                        using (var png = SKImage.FromBitmap(small).Encode(SKEncodedImageFormat.Png, 100))
+                            File.WriteAllBytes(Path.Combine(dir, "snip-crop.png"), png.ToArray());
+                        result["snipText"] = await Snipper.RecognizeAsync(small);
+                    }
+                    using (var shot = ScreenCapture.Capture(new Native.Win32.RECT(0, 0, 320, 200)))
+                        result["screenCapture"] = shot == null ? "failed" : $"{shot.Width}x{shot.Height}";
+                    // Bubbles must go away on their own, including ones with nothing to click ("Text copied").
+                    OverlayThread.Instance.Start();
+                    Notify.Done("Text copied", "test bubble");
+                    await Task.Delay(1000);
+                    result["bubblesAfter1s"] = OverlayThread.Instance.Invoke(() => Hud.OpenCount);
+                    await Task.Delay(4500);
+                    result["bubblesAfter5_5s"] = OverlayThread.Instance.Invoke(() => Hud.OpenCount);
                     result["ok"] = true;
                     result["files"] = Directory.GetFiles(dir, "*.png").Select(Path.GetFileName).ToList();
                     break;
@@ -179,7 +217,7 @@ public static class Cli
         }
         var json = JsonSerializer.Serialize(result, new JsonSerializerOptions { WriteIndented = true });
         if (resultPath != null) await File.WriteAllTextAsync(resultPath, json);
-        Log.Info("CLI " + string.Join(' ', args) + " → " + json);
+        Log.Info("CLI " + string.Join(' ', args) + " â†’ " + json);
         return code;
     }
 
@@ -243,10 +281,10 @@ public static class Cli
         var (hw, hh) = Hud.PreviewSize(scale);
         var hudCases = new (string name, int phase, string title, string sub, float p, bool dark)[]
         {
-            ("hud-working", 0, "Converting to WEBP…", "holiday.jpg · 42%", 0.42f, false),
+            ("hud-working", 0, "Converting to WEBPâ€¦", "holiday.jpg Â· 42%", 0.42f, false),
             ("hud-done", 1, "Saved holiday.webp", "Click to show in folder", 1f, false),
             ("hud-done-dark", 1, "Saved 12 files", "Click to show in folder", 1f, true),
-            ("hud-failed-dark", 2, "Couldn't finish", "FFmpeg isn't installed. Open Satsuma settings → Engines.", 1f, true),
+            ("hud-failed-dark", 2, "Couldn't finish", "FFmpeg isn't installed. Open Satsuma settings â†’ Engines.", 1f, true),
         };
         foreach (var (name, phase, title, sub, p, dark) in hudCases)
         {

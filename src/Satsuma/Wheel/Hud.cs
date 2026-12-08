@@ -14,6 +14,8 @@ public sealed class Hud : IFrameClient
     enum Phase { Working, Done, Failed, Closing }
 
     static readonly List<Hud> Active = new();
+    /// <summary>Bubbles still on screen (tests read this on the overlay thread).</summary>
+    public static int OpenCount => Active.Count;
 
     readonly LayeredWindow _win;
     readonly float S;
@@ -242,7 +244,13 @@ public sealed class Hud : IFrameClient
         bool moving = _appear.Step(dt) | _fade.Step(dt) | _progress.Step(dt) | _done.Step(dt) | _widthAnim.Step(dt);
         if (_phase == Phase.Working) { _spin += dt * 300; moving = true; }
 
-        if ((_phase == Phase.Done || _phase == Phase.Failed) && !_hovered && now >= _dismissAt) Dismiss();
+        if ((_phase == Phase.Done || _phase == Phase.Failed) && !_hovered && now >= _dismissAt)
+        {
+            Dismiss();
+            // The fade-out starts this frame; without this the "settled" check below stops frames
+            // before it runs, and a bubble nobody clicks (e.g. "Text copied") stays on screen forever.
+            moving = true;
+        }
         if (_phase == Phase.Closing && _fade.Value < 0.01f && _fade.Target <= 0)
         {
             Active.Remove(this);

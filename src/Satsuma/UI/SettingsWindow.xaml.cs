@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media.Imaging;
 using Satsuma.Core;
 using Satsuma.Ops.Convert;
@@ -79,6 +80,11 @@ public partial class SettingsWindow : Window
         ThemeCombo.SelectedIndex = (int)s.Theme;
         ScaleSlider.Value = s.WheelScale;
         ScaleText.Text = $"{s.WheelScale:P0}";
+        SnipHotkeyBox.Text = Shown(s.SnipHotkey);
+        TextSnipHotkeyBox.Text = Shown(s.TextSnipHotkey);
+        ShelfHotkeyBox.Text = Shown(s.ShelfHotkey);
+        ShelfFolderText.Text = "Each project has a folder in " + ShelfStore.Root + ". Anything saved there shows up on the shelf.";
+        RefreshShortcutStatus();
         RefreshEngines();
         VersionText.Text = $"Version {typeof(App).Assembly.GetName().Version?.ToString(3)} · Everything runs on this PC. Nothing is uploaded.";
         _loading = false;
@@ -139,9 +145,56 @@ public partial class SettingsWindow : Window
             ScaleText.Text = $"{Settings.Current.WheelScale:P0}";
             Save();
         };
+        WireShortcut(SnipHotkeyBox, v => Settings.Current.SnipHotkey = v);
+        WireShortcut(TextSnipHotkeyBox, v => Settings.Current.TextSnipHotkey = v);
+        WireShortcut(ShelfHotkeyBox, v => Settings.Current.ShelfHotkey = v);
+        OpenShelfFolder.Click += (_, _) => { Directory.CreateDirectory(ShelfStore.Root); Shell.Open(ShelfStore.Root); };
         InstallFfmpeg.Click += async (_, _) => await InstallFfmpegAsync();
         TourButton.Click += (_, _) => WelcomeWindow.ShowSingle();
         LogButton.Click += (_, _) => Shell.RevealInExplorer(new[] { AppPaths.LogFile });
+    }
+
+    static string Shown(string spec) => string.IsNullOrWhiteSpace(spec) ? "Off" : spec;
+
+    /// <summary>A read-only box that records the next key combination pressed in it.</summary>
+    void WireShortcut(TextBox box, Action<string> set)
+    {
+        box.GotKeyboardFocus += (_, _) => { App.SuspendShortcuts(true); ShortcutStatus.Text = "Press the new shortcut (Ctrl, Alt or Win plus a key). Backspace turns it off, Esc keeps it."; };
+        box.LostKeyboardFocus += (_, _) => { App.SuspendShortcuts(false); RefreshShortcutStatus(); };
+        box.PreviewKeyDown += (_, e) =>
+        {
+            e.Handled = true;
+            var key = e.Key == System.Windows.Input.Key.System ? e.SystemKey : e.Key;
+            var mods = System.Windows.Input.Keyboard.Modifiers;
+            if (mods == 0 && key == System.Windows.Input.Key.Escape) { Keyboard.ClearFocus(); return; }
+            if (mods == 0 && key is System.Windows.Input.Key.Back or System.Windows.Input.Key.Delete)
+            {
+                set("");
+                box.Text = "Off";
+                Save();
+                Keyboard.ClearFocus();
+                return;
+            }
+            var spec = Native.HotKeys.Format(mods, key);
+            if (spec == null) return; // modifiers alone so far
+            if (!Native.HotKeys.TryParse(spec, out uint _mods, out uint _vk)) { ShortcutStatus.Text = $"{spec} won't work: use Ctrl, Alt or Win with it."; return; }
+            set(spec);
+            box.Text = spec;
+            Save();
+            Keyboard.ClearFocus();
+        };
+    }
+
+    void RefreshShortcutStatus()
+    {
+        // Shortcuts are re-registered after Settings.Changed; check the outcome once that has run.
+        Dispatcher.BeginInvoke(() =>
+        {
+            var failed = App.Shortcuts?.Failed ?? new List<string>();
+            ShortcutStatus.Text = failed.Count == 0
+                ? "Click a box and press the new shortcut. Backspace turns it off."
+                : $"Another app already uses {string.Join(", ", failed)}. Pick a different shortcut.";
+        }, System.Windows.Threading.DispatcherPriority.Background);
     }
 
     /// <summary>Two wheels can't share a key: whichever other wheel used it is switched off.</summary>

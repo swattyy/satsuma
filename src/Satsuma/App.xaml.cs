@@ -16,9 +16,32 @@ public static class Program
 public partial class App : Application
 {
     const string SignalName = @"Local\Satsuma.ShowSettings";
+    static readonly string[] ShelfVerbs = { "--shelf", "--note", "--todo" };
     Mutex? _mutex;
     TrayIcon? _tray;
+    HotKeys? _hotkeys;
     EventWaitHandle? _signal;
+
+    public static HotKeys? Shortcuts => (Current as App)?._hotkeys;
+
+    /// <summary>Turns the global shortcuts off while one is being recorded in Settings (otherwise pressing it would fire it).</summary>
+    public static void SuspendShortcuts(bool suspend)
+    {
+        if (Current is not App app || app._hotkeys == null) return;
+        if (suspend) app._hotkeys.Apply(Array.Empty<(string?, Action)>());
+        else app.ApplyShortcuts();
+    }
+
+    void ApplyShortcuts()
+    {
+        var s = Settings.Current;
+        _hotkeys?.Apply(new (string?, Action)[]
+        {
+            (s.SnipHotkey, Snipper.SnipToShelf),
+            (s.TextSnipHotkey, Snipper.SnipText),
+            (s.ShelfHotkey, FloatShelf.Toggle),
+        });
+    }
 
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -35,11 +58,20 @@ public partial class App : Application
             return;
         }
 
+        // `Satsuma.exe --shelf <files>` (also --note, --todo): hand the request to the running instance through the
+        // inbox folder. If Satsuma isn't running, this process becomes it and picks the request up on start.
+        bool shelfRequest = e.Args.Length > 0 && ShelfVerbs.Contains(e.Args[0]);
+        if (shelfRequest)
+        {
+            try { ShelfStore.WriteInboxRequest(e.Args); }
+            catch (Exception ex) { Log.Error("Shelf request failed", ex); Shutdown(1); return; }
+        }
+
         _mutex = new Mutex(true, @"Local\Satsuma.Instance", out bool created);
         if (!created)
         {
             // Already running: ask that instance to show its settings, then leave.
-            try { EventWaitHandle.OpenExisting(SignalName).Set(); } catch { }
+            if (!shelfRequest) try { EventWaitHandle.OpenExisting(SignalName).Set(); } catch { }
             Shutdown();
             return;
         }
@@ -49,14 +81,21 @@ public partial class App : Application
         OverlayThread.Instance.Start(WheelController.Create);
         InputMonitor.Instance.Start();
         _tray = new TrayIcon();
+        _hotkeys = new HotKeys();
+        ApplyShortcuts();
+        Settings.Changed += () => Dispatcher.BeginInvoke(ApplyShortcuts);
+        ShelfStore.Arrived += project => { ShelfStore.SetActive(project); FloatShelf.ShowPassive(); };
+        ShelfStore.Start(Dispatcher);
 
-        if (!Settings.Current.FirstRunDone && !e.Args.Contains("--background")) WelcomeWindow.ShowSingle();
+        if (!Settings.Current.FirstRunDone && !e.Args.Contains("--background") && !shelfRequest) WelcomeWindow.ShowSingle();
         Log.Info($"Satsuma {typeof(App).Assembly.GetName().Version} started");
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
         InputMonitor.Instance.Stop();
+        _hotkeys?.Dispose();
+        ShelfStore.SaveNow();
         _tray?.Dispose();
         _mutex?.Dispose();
         base.OnExit(e);

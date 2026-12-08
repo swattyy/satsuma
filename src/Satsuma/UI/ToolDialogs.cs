@@ -221,6 +221,19 @@ public static class ToolDialogs
         return w.Selection;
     });
 
+    // ------------------------------------------------------------------ OCR
+
+    /// <summary>Lets the user pick which recognized text to copy. Returns the text, or null if canceled.</summary>
+    public static Task<string?> OcrSelectAsync(string file) => UseDefaults
+        ? Task.FromResult<string?>(null)
+        : Ui.RunAsync<string?>(async () =>
+    {
+        using var decoded = await ImageConverter.DecodeAsync(file);
+        var w = new OcrWindow(file, decoded.Bitmap);
+        if (!await w.ShowAndWaitAsync()) return null;
+        return string.IsNullOrWhiteSpace(w.Result) ? null : w.Result.Trim();
+    });
+
     // ------------------------------------------------------------------ redact
 
     public static Task<RedactChoice?> RedactAsync(IReadOnlyList<string> files) => UseDefaults

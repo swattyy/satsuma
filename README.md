@@ -33,6 +33,48 @@ Drop on a segment to run it. Dropping in the middle or outside the wheel cancels
 
 When a conversion finishes, a small bubble shows the new file name. Click it to open the folder.
 
+## Shelf, snips and notes (Windows)
+
+The shelf is a small always-on-top panel for files you're about to use somewhere else. It's organized by project, and every project has three tabs:
+
+- **Files**: drop files on it (or use Float on the Actions wheel), then drag them out into any app. Right-click a file to copy it, copy it as a picture, copy its path, keep a copy in the project folder, or move it to another project. Removing a file from the shelf never deletes it.
+- **Notes**: free text for the project, saved as you type.
+- **To-do**: a checklist. Press Enter to add, tick to finish, "Clear done" to tidy up.
+
+Each project is also a real folder under `Documents\Satsuma Shelf\<project>`. Anything saved into that folder, by you, a script or an AI assistant, shows up on the shelf by itself, and a folder you make there becomes a project.
+
+| Shortcut | What it does |
+|---|---|
+| Ctrl+Alt+S | Snip: drag a box on the screen. The picture is saved to the current project and copied, so you can paste it straight into a chat. |
+| Ctrl+Alt+T | Copy text from the screen: drag a box around some text and it's read and copied. |
+| Ctrl+Alt+Space | Show or hide the shelf. |
+
+You can change or turn off the shortcuts in Settings.
+
+Copying text from an image file works the same way: drag the image, tap Ctrl and drop it on **Text**. A window shows every word it found. Drag a box over just the part you want, or click words. Things like MAC addresses, IP addresses, emails and links get their own copy buttons; a MAC printed as `64167FCAA966` is offered as `64:16:7F:CA:A9:66`.
+
+### From the command line, or from Claude Code
+
+Other programs can put things on the shelf. This works whether Satsuma is running or not:
+
+```
+Satsuma.exe --shelf <files...> [--project <name>] [--copy]
+Satsuma.exe --todo "Call the ISP" [--project <name>]
+Satsuma.exe --note "VLAN 20 is voice" [--project <name>]
+```
+
+`--copy` copies the files into the project folder instead of linking to where they are. The installer puts Satsuma at `%LOCALAPPDATA%\Programs\Satsuma\Satsuma.exe`.
+
+To have Claude Code hand you the files it makes, add something like this to your `CLAUDE.md`:
+
+```
+When you create a file I'm meant to use or share (an image, a document, an export), put it on my
+Satsuma shelf so I can drag it where it needs to go:
+& "$env:LOCALAPPDATA\Programs\Satsuma\Satsuma.exe" --shelf "<full path>" --project "<project name>"
+```
+
+Or tell it to save those files straight into `Documents\Satsuma Shelf\<project>`.
+
 ## Formats
 
 | From | To |
@@ -98,11 +140,11 @@ There are some command line switches for testing without touching the mouse:
 | `--render-ui <dir> <image> <video> <audio> <pdf>` | render every window and dialog to PNGs |
 | `--demo-wheel [convert/tools/actions]` | show the wheel at the pointer without dragging |
 
-Add `--result out.json` to any of them to get the result as JSON.
+Add `--result out.json` to any of them to get the result as JSON. `--render-shelf <dir> <image>` renders the shelf tabs, the text picker and Settings to PNGs, OCRs the image, and checks that result bubbles close on their own.
 
 ## macOS
 
-The Mac version (in [`mac/`](mac)) works the same way, with Shift for Convert, Command for Tools and Option for Actions (you can change them in Settings). It needs macOS 13 or later and runs natively on Apple silicon and Intel Macs.
+The Mac version (in [`mac/`](mac)) works the same way, with Shift for Convert, Command for Tools and Option for Actions (you can change them in Settings). It needs macOS 13 or later and runs natively on Apple silicon and Intel Macs. The project shelf, notes, to-dos, snipping and the text picker are Windows-only for now.
 
 ### Installing on a Mac
 
@@ -139,7 +181,7 @@ The command line switches above work on the Mac too (`Satsuma.app/Contents/MacOS
 
 ## Privacy
 
-Satsuma doesn't make network requests. The only download is FFmpeg, and only if you click its install button. On Windows the log is at `%LOCALAPPDATA%\Satsuma\satsuma.log` and settings are in `%APPDATA%\Satsuma\settings.json`. On a Mac they're at `~/Library/Logs/Satsuma/satsuma.log` and `~/Library/Application Support/Satsuma/settings.json`.
+Satsuma doesn't make network requests. The only download is FFmpeg, and only if you click its install button. On Windows the log is at `%LOCALAPPDATA%\Satsuma\satsuma.log` and settings are in `%APPDATA%\Satsuma\settings.json` (the shelf is saved next to it in `shelf.json`). On a Mac they're at `~/Library/Logs/Satsuma/satsuma.log` and `~/Library/Application Support/Satsuma/settings.json`.
 
 ## Known issues
 

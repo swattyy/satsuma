@@ -53,6 +53,42 @@
                 </StackPanel>
             </Border>
 
+            <TextBlock Text="Snipping and shelf" Style="{StaticResource Section}" />
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="170" /></Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="Snip to shelf" FontWeight="SemiBold" />
+                            <TextBlock Text="Drag a box; the picture is saved to the shelf and copied" Style="{StaticResource Hint}" />
+                        </StackPanel>
+                        <TextBox x:Name="SnipHotkeyBox" Grid.Column="1" VerticalAlignment="Center" IsReadOnly="True" IsReadOnlyCaretVisible="False" />
+                    </Grid>
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="170" /></Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="Copy text from the screen" FontWeight="SemiBold" />
+                            <TextBlock Text="Drag a box around text; it's read and copied" Style="{StaticResource Hint}" />
+                        </StackPanel>
+                        <TextBox x:Name="TextSnipHotkeyBox" Grid.Column="1" VerticalAlignment="Center" IsReadOnly="True" IsReadOnlyCaretVisible="False" />
+                    </Grid>
+                    <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="170" /></Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="Show or hide the shelf" FontWeight="SemiBold" />
+                            <TextBlock Text="Files, notes and to-dos, by project" Style="{StaticResource Hint}" />
+                        </StackPanel>
+                        <TextBox x:Name="ShelfHotkeyBox" Grid.Column="1" VerticalAlignment="Center" IsReadOnly="True" IsReadOnlyCaretVisible="False" />
+                    </Grid>
+                    <TextBlock x:Name="ShortcutStatus" Margin="0,12,0,0" Style="{StaticResource Hint}" TextWrapping="Wrap"
+                               Text="Click a box and press the new shortcut. Backspace turns it off." />
+                    <DockPanel Margin="0,10,0,0">
+                        <Button x:Name="OpenShelfFolder" Content="Open folder" DockPanel.Dock="Right" Padding="12,4" VerticalAlignment="Center" />
+                        <TextBlock x:Name="ShelfFolderText" Style="{StaticResource Hint}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                    </DockPanel>
+                </StackPanel>
+            </Border>
+
             <TextBlock Text="Saving" Style="{StaticResource Section}" />
             <Border Style="{StaticResource Card}">
                 <StackPanel>

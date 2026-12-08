@@ -56,8 +56,17 @@ public static partial class Catalog
                     }, interactive: true));
                 list.Add(Tool("rotate", "Rotate", Glyphs.Rotate, "90° clockwise", ctx => ForEach(ctx, (f, i) => ImageTools.RotateAsync(f, 90)), working: "Rotating…"));
                 list.Add(Tool("metadata", "Metadata", Glyphs.Tag, "Strip photo info", ctx => ForEach(ctx, (f, i) => ImageTools.StripMetadataAsync(f)), working: "Removing metadata…"));
-                list.Add(Tool("ocr", "Text", Glyphs.Text, "Copy its text", async ctx =>
+                list.Add(Tool("ocr", "Text", Glyphs.Text, many ? "Copy its text" : "Pick text to copy", async ctx =>
                 {
+                    if (!many && !ToolDialogs.UseDefaults)
+                    {
+                        // One image: let the user box just the part they want (a MAC address on a label, say).
+                        var picked = await ToolDialogs.OcrSelectAsync(ctx.File);
+                        if (picked == null) return OpResult.Cancel();
+                        await FileActions.SetClipboardTextAsync(picked);
+                        string shown = picked.Replace("\r", "").Replace('\n', ' ');
+                        return OpResult.Done("Text copied", shown.Length > 60 ? shown[..57] + "…" : shown);
+                    }
                     var texts = new List<string>();
                     for (int i = 0; i < ctx.Files.Count; i++) { texts.Add(await ImageTools.RecognizeTextAsync(ctx.Files[i])); ctx.ReportItem(i, 1); }
                     var all = string.Join(Environment.NewLine + Environment.NewLine, texts).Trim();
@@ -65,7 +74,7 @@ public static partial class Catalog
                     await FileActions.SetClipboardTextAsync(all);
                     var words = DocTools.Count(all).words;
                     return OpResult.Done("Text copied", $"{words} words on the clipboard");
-                }, working: "Reading text…"));
+                }, interactive: !many, working: "Reading text…"));
                 list.Add(Tool("redact", "Redact", Glyphs.Redact, "Hide faces, text", async ctx =>
                 {
                     var o = await ToolDialogs.RedactAsync(ctx.Files);

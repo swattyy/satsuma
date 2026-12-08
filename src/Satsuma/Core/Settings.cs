@@ -29,6 +29,11 @@ public sealed class AppSettings
     public ThemePreference Theme { get; set; } = ThemePreference.System;
     public double WheelScale { get; set; } = 1.0;
 
+    /// <summary>System-wide shortcuts ("Ctrl+Alt+S"); empty turns one off.</summary>
+    public string SnipHotkey { get; set; } = "Ctrl+Alt+S";
+    public string TextSnipHotkey { get; set; } = "Ctrl+Alt+T";
+    public string ShelfHotkey { get; set; } = "Ctrl+Alt+Space";
+
     public string? FfmpegPath { get; set; }
     public bool FirstRunDone { get; set; }
 
